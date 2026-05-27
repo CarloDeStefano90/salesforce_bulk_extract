@@ -63,17 +63,57 @@ dataMining/
 
 ## Configurazione query
 
-Le query SOQL da eseguire sono definite nel dizionario `QUERIES` all'interno dello script:
+Le query SOQL sono definite nella lista `QUERIES` all'interno dello script. Ogni elemento è un dizionario con i seguenti campi:
 
-```python
-QUERIES = {
-    "PT_Richiesta__c": "SELECT Id FROM PT_Richiesta__c LIMIT 20",
-    # Aggiungi altri oggetti qui:
-    # "accounts": "SELECT Id, Name FROM Account",
-}
+| Campo          | Obbligatorio | Descrizione |
+|----------------|:------------:|-------------|
+| `name`         | ✅ | Nome dell'oggetto Salesforce — diventa il nome del file CSV di output |
+| `soql`         | ✅ | Query SOQL completa (può includere una `WHERE` clause) |
+| `parent`       | ❌ | Nome di un oggetto già estratto in precedenza (lookup parent) |
+| `parent_field` | ❌ | Campo lookup su questo oggetto che punta al parent |
+
+Quando `parent` e `parent_field` sono presenti, la `WHERE` clause viene costruita **automaticamente** usando gli ID estratti dalla query parent:
+
+```sql
+-- generata a runtime in batch da 200 ID
+SELECT ... FROM REV_Lavorazioni__c WHERE REV_ProtocolloRic__c IN ('id1', 'id2', ...)
 ```
 
-Il nome della chiave diventa il nome del file CSV di output (`output/<nome>.csv`).
+Se la `soql` contiene già una `WHERE`, il filtro sul parent viene aggiunto con `AND`.
+
+### Esempio di configurazione
+
+```python
+QUERIES = [
+    # ── Oggetto root (nessun parent) ──────────────────────────────
+    {
+        "name": "PT_Richiesta__c",
+        "soql": (
+            "SELECT Id, Name, StatoRichiesta__c "
+            "FROM PT_Richiesta__c "
+            "WHERE StatoRichiesta__c = 'Chiusa'"   # WHERE opzionale
+        ),
+    },
+    # ── Oggetto figlio filtrato sul parent ────────────────────────
+    {
+        "name": "REV_Lavorazioni__c",
+        "soql": "SELECT Id, Name, REV_ProtocolloRic__c FROM REV_Lavorazioni__c",
+        "parent": "PT_Richiesta__c",        # oggetto parent
+        "parent_field": "REV_ProtocolloRic__c",  # campo lookup sul figlio
+    },
+    # ── Oggetto indipendente (nessuna relazione) ──────────────────
+    {
+        "name": "Account",
+        "soql": "SELECT Id, Name FROM Account",
+    },
+]
+```
+
+### Output generato
+
+Per ogni oggetto lo script produce:
+- `output/<name>.csv` — record principali
+- `output/<name_History>.csv` — history delle modifiche (solo se il Field History Tracking è abilitato sull'oggetto in Salesforce)
 
 ---
 
