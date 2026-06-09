@@ -57,6 +57,7 @@ RETRY_DELAYS = [30, 60, 120, 240]  # secondi di attesa tra i tentativi
 BULK_POLL_INTERVAL = 5  # secondi tra i check di stato del job
 BULK_MAX_RECORDS = 50_000  # record per pagina di risultati Bulk
 BULK_CONCURRENCY = 5  # numero massimo di job bulk paralleli
+FETCH_HISTORY = True  # False per disabilitare l'estrazione history
 
 # ─────────────────────────────────────────────────────────────────────────────
 # QUERY DA ESEGUIRE
@@ -105,7 +106,15 @@ async def authenticate(session: aiohttp.ClientSession) -> tuple[str, str]:
             "client_secret": CONSUMER_SECRET,
         },
     ) as response:
-        response.raise_for_status()
+        if not response.ok:
+            body = await response.text()
+            raise aiohttp.ClientResponseError(
+                response.request_info,
+                response.history,
+                status=response.status,
+                message=f"OAuth error: {body}",
+                headers=response.headers,
+            )
         auth = await response.json()
     print(f"✅ Autenticato su: {auth['instance_url']}")
     return auth["access_token"], auth["instance_url"]
@@ -371,7 +380,7 @@ async def _process_query(
         ids = [r["Id"] for r in records if "Id" in r]
 
         # ── History ──────────────────────────────────────────
-        if ids:
+        if ids and FETCH_HISTORY and not query_cfg.get("skip_history"):
             try:
                 history_records, history_object = await query_history(
                     session, access_token, instance_url, name, ids
